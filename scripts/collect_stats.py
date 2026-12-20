@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """
-Agent Wrapped — Zero-Dependency Multi-Agent Local Log Collector & Bundle Merger (v2).
+My AI Year — Zero-Dependency Universal AI & Agent Local Log Collector (v2.2).
 
-100% local, strictly read-only, privacy-first (never reads API keys, tokens,
-auth files, or proxy credentials). Uses Python standard library only.
+100% local, strictly read-only, zero network calls, privacy-first (never reads
+API keys, tokens, auth files, cookies, or proxy credentials). Python stdlib only.
 
-Features:
-  - Supports Antigravity (agy), Codex (SQLite + JSONL), Claude Code,
-    WorkBuddy / CodeBuddy, CC-Switch proxy logs, Gemini CLI, Cursor.
-  - First-class support for BOTH single-agent users (default norm) AND
-    multi-agent / multi-device power users.
-  - Full-corpus Chinese + English word frequency & phrase cloud mining
-    across 100% of real user messages (zero third-party NLP libraries).
-  - Full-corpus interaction temperament meter (politeness, directness,
-    retry/frustration, curiosity, perfectionism) + first-encounter capture.
+Supported Local Agents & IDEs (auto-scanned, strictly read-only):
+  - Antigravity (agy), Codex & Codex++, Claude Code, WorkBuddy / CodeBuddy
+  - CC-Switch proxy logs (all app_types fallback: MiniMax Code, Claude Desktop,
+    Copilot CLI, Grok Build, ZCode, etc. — NEVER reads providers credentials!)
+  - Hermes Agent, OpenCode, OpenClaw, DeepSeek Harness (dsh), Kimi Code,
+    Qwen Code (千问 CLI), Grok Build, Qoder CLI, Pi / Oh My Pi, Gemini CLI
+  - Cursor, Windsurf, Trae, Cline / Roo Code / Kilo Code, Aider
+
+Supported Web / App Chat AI Exports (via --import-export <file-or-dir>):
+  - Doubao (豆包), Kimi, Qwen (通义千问), DeepSeek, ChatGPT, Claude Web,
+    Yuanbao (腾讯元宝) — supports official JSON/ZIP & exporter Markdown/TXT.
 """
 
 from __future__ import annotations
@@ -25,10 +27,13 @@ import glob
 import json
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
 import sys
+import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 # ---------------------------------------------------------------------------
 # Security & Privacy Redaction
@@ -91,6 +96,7 @@ CURATED_ZH_WORDS = [
     "天气", "美食", "电影", "书单", "读书", "学习", "教程", "效率", "灵感", "想法",
     "研发", "工程", "架构", "设计", "运营", "营销", "产品", "合规", "采购", "教学",
     "开源", "仓库", "架构", "逻辑", "原理", "思路", "方法论", "体验", "效果", "质量",
+    "豆包", "千问", "通义", "元宝", "大模型", "知识", "创意", "文案", "故事", "日记",
 ]
 
 CURATED_EN_MAP = {
@@ -105,8 +111,61 @@ CURATED_EN_MAP = {
     "node": "Node", "react": "React", "browser": "Browser", "chrome": "Chrome",
     "codex": "Codex", "claude": "Claude", "gemini": "Gemini", "deepseek": "DeepSeek",
     "workbuddy": "WorkBuddy", "antigravity": "Antigravity", "cursor": "Cursor",
+    "hermes": "Hermes", "opencode": "OpenCode", "openclaw": "OpenClaw",
+    "kimi": "Kimi", "qwen": "千问", "doubao": "豆包", "grok": "Grok",
+    "windsurf": "Windsurf", "trae": "Trae", "cline": "Cline", "chatgpt": "ChatGPT",
+    "dsh": "dsh", "qoder": "Qoder",
     "ima": "ima", "obsidian": "Obsidian", "notion": "Notion", "feishu": "飞书",
 }
+
+CC_SWITCH_APP_MAP: Dict[str, Tuple[str, str]] = {
+    "claude": ("claude_code", "Claude Code"),
+    "claude_code": ("claude_code", "Claude Code"),
+    "claude-desktop": ("claude_desktop", "Claude Desktop"),
+    "claude_desktop": ("claude_desktop", "Claude Desktop"),
+    "codex": ("codex", "Codex"),
+    "codex++": ("codex", "Codex"),
+    "gemini": ("gemini_cli", "Gemini CLI"),
+    "gemini_cli": ("gemini_cli", "Gemini CLI"),
+    "grokbuild": ("grok_build", "Grok Build"),
+    "grok_build": ("grok_build", "Grok Build"),
+    "grok": ("grok_build", "Grok Build"),
+    "opencode": ("opencode", "OpenCode"),
+    "hermes": ("hermes", "Hermes Agent"),
+    "openclaw": ("openclaw", "OpenClaw"),
+    "mcode": ("minimax_code", "MiniMax Code"),
+    "minimax": ("minimax_code", "MiniMax Code"),
+    "kimid": ("kimi_code", "Kimi Code"),
+    "kimi": ("kimi_code", "Kimi Code"),
+    "kimi-code": ("kimi_code", "Kimi Code"),
+    "kimi_code": ("kimi_code", "Kimi Code"),
+    "qwen": ("qwen_code", "Qwen Code"),
+    "qwen-code": ("qwen_code", "Qwen Code"),
+    "qwen_code": ("qwen_code", "Qwen Code"),
+    "dsh": ("deepseek_harness", "DeepSeek Harness"),
+    "deepseek": ("deepseek_harness", "DeepSeek Harness"),
+    "pi": ("pi_agent", "Pi Agent"),
+    "omp": ("pi_agent", "Oh My Pi"),
+    "copilot": ("github_copilot", "GitHub Copilot CLI"),
+    "antigravity": ("antigravity", "Antigravity"),
+    "workbuddy": ("workbuddy", "WorkBuddy"),
+    "codebuddy": ("workbuddy", "CodeBuddy"),
+    "qoder": ("qoder", "Qoder CLI"),
+    "zcode": ("zcode", "ZCode"),
+}
+
+WEB_PLATFORM_HINTS: List[Tuple[Tuple[str, ...], str, str]] = [
+    (("doubao", "豆包", "coze"), "doubao", "豆包"),
+    (("kimi", "moonshot"), "kimi", "Kimi"),
+    (("qwen", "qianwen", "tongyi", "千问", "通义"), "qwen", "通义千问"),
+    (("deepseek", "深度求索"), "deepseek", "DeepSeek"),
+    (("chatgpt", "openai", "gpt"), "chatgpt", "ChatGPT"),
+    (("claude", "anthropic"), "claude_web", "Claude 网页版"),
+    (("yuanbao", "元宝", "hunyuan"), "yuanbao", "腾讯元宝"),
+    (("gemini", "bard"), "gemini_web", "Gemini 网页版"),
+    (("grok",), "grok_web", "Grok"),
+    (("perplexity",), "perplexity", "Perplexity"),
+]
 
 ZH_STOPWORDS = {
     "这个", "那个", "一个", "一些", "一下", "一点", "一样", "一直", "一起", "已经",
@@ -361,6 +420,7 @@ class AgentCollector:
             "cache_read_tokens": 0,
             "by_app": {},
         }
+        self._ccs_app_ts: Dict[str, List[dt.datetime]] = collections.defaultdict(list)
         self.automation_stats: Dict[str, Any] = {
             "defined_automations": 0,
             "automation_runs": 0,
@@ -736,14 +796,16 @@ class AgentCollector:
                 ts = parse_timestamp(created_at)
                 if not self.in_year(ts):
                     continue
-                app = (app_type or "codex").lower()
-                if not self.allow_agent(app):
+                app_raw = (app_type or "codex").strip().lower()
+                mapped_id, _ = CC_SWITCH_APP_MAP.get(app_raw, (f"ccs_{re.sub(r'[^a-z0-9_]+', '_', app_raw)}", app_raw))
+                if not self.allow_agent(mapped_id) and not self.allow_agent(app_raw):
                     continue
                 if min_ts is None or ts < min_ts:
                     min_ts = ts
                 if max_ts is None or ts > max_ts:
                     max_ts = ts
-                apps_covered.add(app)
+                apps_covered.add(mapped_id)
+                self._ccs_app_ts[mapped_id].append(ts)
                 in_t = int(in_t or 0)
                 out_t = int(out_t or 0)
                 cr_t = int(cr_t or 0)
@@ -769,11 +831,12 @@ class AgentCollector:
                 if status and int(status) >= 400:
                     self.proxy_stats["error_count"] += 1
 
-                by_app = self.proxy_stats["by_app"].setdefault(app, {
+                by_app = self.proxy_stats["by_app"].setdefault(mapped_id, {
+                    "raw_app": app_raw,
                     "requests": 0, "non_cached_in": 0, "cache_read": 0, "cache_write": 0,
                     "output": 0, "cost_usd": 0.0, "models": {}
                 })
-                if (sem and "inclusive" in str(sem).lower()) or (app == "codex" and in_t >= cr_t):
+                if (sem and "inclusive" in str(sem).lower()) or (mapped_id == "codex" and in_t >= cr_t):
                     non_cached = max(0, in_t - cr_t)
                 else:
                     non_cached = in_t
@@ -794,8 +857,48 @@ class AgentCollector:
             pass
         return min_ts, max_ts, apps_covered
 
+    def apply_cc_switch_fallback(self) -> None:
+        """Credit any CC-Switch proxied app_type not already covered by native local logs."""
+        for mapped_id, pa in self.proxy_stats["by_app"].items():
+            if not self.allow_agent(mapped_id):
+                continue
+            existing = self.agents.get(mapped_id)
+            if existing and (existing["sessions"] > 0 or existing["assistant_turns"] > 0 or existing["user_messages"] > 0):
+                continue
+            if pa.get("requests", 0) <= 0:
+                continue
+            raw_app = pa.get("raw_app", mapped_id)
+            _, display = CC_SWITCH_APP_MAP.get(raw_app, (mapped_id, raw_app.replace("_", " ").title()))
+            ag = self._ensure_agent(mapped_id, display)
+            ag["assistant_turns"] += int(pa["requests"])
+            ag["input_tokens_non_cached"] += int(pa["non_cached_in"])
+            ag["cache_read_tokens"] += int(pa["cache_read"])
+            ag["cache_write_tokens"] += int(pa["cache_write"])
+            ag["output_tokens"] += int(pa["output"])
+            ag["estimated_cost_usd"] += float(pa["cost_usd"])
+
+            ts_list = sorted(self._ccs_app_ts.get(mapped_id, []))
+            est_sessions = 0
+            prev_ts: Optional[dt.datetime] = None
+            for ts in ts_list:
+                if prev_ts is None or (ts - prev_ts).total_seconds() > 1800:
+                    est_sessions += 1
+                    self.record_activity_ts(mapped_id, display, ts, kind="session", context_title=f"{display} 对话")
+                self.record_activity_ts(mapped_id, display, ts, kind="turn", context_title=f"{display} 对话")
+                prev_ts = ts
+            ag["sessions"] += est_sessions
+            ag["interactive_sessions"] += est_sessions
+
+            for mn, minfo in pa["models"].items():
+                mrec = self.models.setdefault(mn, {"model": mn, "calls": 0, "total_tokens": 0, "output_tokens": 0, "agents": []})
+                mrec["calls"] += minfo["calls"]
+                mrec["total_tokens"] += minfo["tokens"]
+                mrec["output_tokens"] += minfo["out"]
+                if mapped_id not in mrec["agents"]:
+                    mrec["agents"].append(mapped_id)
+
     # -----------------------------------------------------------------------
-    # Adapter 3: Codex (SQLite + legacy JSONL)
+    # Adapter 3: Codex & Codex++ (SQLite + legacy JSONL)
     # -----------------------------------------------------------------------
     def collect_codex(
         self,
@@ -806,9 +909,17 @@ class AgentCollector:
     ) -> None:
         if not self.allow_agent("codex"):
             return
-        cx_dir = home / ".codex"
-        if not cx_dir.exists():
+        cx_dirs: List[Path] = []
+        env_cx = os.environ.get("CODEX_HOME", "").strip()
+        if env_cx:
+            cx_dirs.append(Path(env_cx).expanduser())
+        for cand in (home / ".codex", home / ".codex++", home / ".codex-plusplus"):
+            if cand.exists() and cand.resolve() not in {p.resolve() for p in cx_dirs if p.exists()}:
+                cx_dirs.append(cand)
+        cx_dirs = [p for p in cx_dirs if p.exists()]
+        if not cx_dirs:
             return
+        cx_dir = cx_dirs[0]
         agent_id, display = "codex", "Codex"
         handled_sqlite = False
 
@@ -828,8 +939,8 @@ class AgentCollector:
                 if agent_id not in mrec["agents"]:
                     mrec["agents"].append(agent_id)
 
-        state_dbs = sorted(glob.glob(str(cx_dir / "state_*.sqlite")))
-        hist_dbs = sorted(glob.glob(str(cx_dir / "thread_history_*.sqlite")))
+        state_dbs = sorted(db for d in cx_dirs for db in glob.glob(str(d / "state_*.sqlite")))
+        hist_dbs = sorted(db for d in cx_dirs for db in glob.glob(str(d / "thread_history_*.sqlite")))
         if state_dbs:
             handled_sqlite = True
             child_threads: Set[str] = set()
@@ -938,10 +1049,12 @@ class AgentCollector:
                     turns=per_thread_turns[tid], tool_calls=per_thread_tools[tid], is_bg=meta["is_child"]
                 )
 
-        # Legacy JSONL path
-        for jf in glob.glob(str(cx_dir / "sessions" / "**" / "*.jsonl"), recursive=True) + glob.glob(
-            str(cx_dir / "archived_sessions" / "**" / "*.jsonl"), recursive=True
-        ):
+        # Legacy JSONL path (across Codex / Codex++ / CODEX_HOME)
+        jsonl_files: List[str] = []
+        for d in cx_dirs:
+            jsonl_files.extend(glob.glob(str(d / "sessions" / "**" / "*.jsonl"), recursive=True))
+            jsonl_files.extend(glob.glob(str(d / "archived_sessions" / "**" / "*.jsonl"), recursive=True))
+        for jf in jsonl_files:
             sess_ts = None
             sess_title = ""
             sess_tools = 0
@@ -1396,6 +1509,869 @@ class AgentCollector:
             pass
 
     # -----------------------------------------------------------------------
+    # Shared Resilient Helpers for Additional Local Agents & Web Exports
+    # -----------------------------------------------------------------------
+    @staticmethod
+    def _extract_text_from_content(content: Any) -> str:
+        if content is None:
+            return ""
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts: List[str] = []
+            for item in content:
+                if isinstance(item, str):
+                    parts.append(item)
+                elif isinstance(item, dict):
+                    itype = str(item.get("type") or "").lower()
+                    if itype in ("", "text", "input_text", "output_text", "markdown", "prompt"):
+                        txt = item.get("text") or item.get("content") or item.get("value") or ""
+                        if isinstance(txt, str) and txt:
+                            parts.append(txt)
+            return "\n".join(parts)
+        if isinstance(content, dict):
+            return str(content.get("text") or content.get("content") or "")
+        return str(content)
+
+    @staticmethod
+    def _read_lines_maybe_zstd(path: Path) -> Optional[List[str]]:
+        suf = path.suffix.lower()
+        if suf in (".zst", ".zstd"):
+            try:
+                from compression import zstd as std_zstd  # type: ignore
+                return std_zstd.decompress(path.read_bytes()).decode("utf-8", errors="ignore").splitlines()
+            except Exception:
+                pass
+            try:
+                import zstandard  # type: ignore
+                dctx = zstandard.ZstdDecompressor()
+                with open(path, "rb") as fh:
+                    with dctx.stream_reader(fh) as reader:
+                        return reader.read().decode("utf-8", errors="ignore").splitlines()
+            except Exception:
+                pass
+            zbin = shutil.which("zstd")
+            if zbin:
+                try:
+                    res = subprocess.run([zbin, "-dc", "--no-progress", str(path)], capture_output=True, timeout=20)
+                    if res.returncode == 0:
+                        return res.stdout.decode("utf-8", errors="ignore").splitlines()
+                except Exception:
+                    pass
+            return None
+        try:
+            return path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except Exception:
+            return None
+
+    def _ingest_generic_jsonl(
+        self,
+        agent_id: str,
+        display: str,
+        sess_id: str,
+        lines: Iterable[str],
+        fallback_ts: Optional[dt.datetime],
+        default_title: str = "",
+    ) -> bool:
+        sess_first_ts: Optional[dt.datetime] = None
+        sess_title = default_title
+        sess_turns = 0
+        sess_tools = 0
+        sess_user = 0
+        has_event = False
+        cur_model = "unknown"
+        est_chars = 0
+        saw_tokens = False
+
+        for line in lines:
+            if not line or not line.strip():
+                continue
+            try:
+                obj = json.loads(line)
+            except Exception:
+                continue
+            if not isinstance(obj, dict):
+                continue
+
+            payload = obj.get("payload") if isinstance(obj.get("payload"), dict) else (
+                obj.get("data") if isinstance(obj.get("data"), dict) else obj
+            )
+            msg = obj.get("message") if isinstance(obj.get("message"), dict) else (
+                payload.get("message") if isinstance(payload.get("message"), dict) else None
+            )
+            ts = (
+                parse_timestamp(obj.get("timestamp") or obj.get("created_at") or obj.get("createdAt") or obj.get("time") or obj.get("ts"))
+                or parse_timestamp(payload.get("timestamp") or payload.get("created_at") or payload.get("createdAt"))
+                or (parse_timestamp(msg.get("timestamp") or msg.get("created_at")) if msg else None)
+                or fallback_ts
+            )
+            if not self.in_year(ts):
+                continue
+
+            m_cand = normalize_model_name(
+                obj.get("model") or payload.get("model") or (msg.get("model") if msg else None)
+            )
+            if m_cand != "unknown":
+                cur_model = m_cand
+
+            if not sess_title:
+                t_cand = obj.get("title") or payload.get("title") or obj.get("summary")
+                if isinstance(t_cand, str) and t_cand.strip():
+                    sess_title = scrub_text(t_cand, 70)
+
+            typ = str(obj.get("type") or obj.get("event") or payload.get("type") or "").lower()
+            role = str(
+                obj.get("role")
+                or (msg.get("role") if msg else "")
+                or payload.get("role")
+                or ""
+            ).lower()
+
+            is_user = role in ("user", "human") or typ in ("user", "user_message", "user_input", "prompt", "turn.user")
+            is_asst = role in ("assistant", "model", "ai") or typ in ("assistant", "assistant_message", "model_response", "turn.assistant")
+
+            if is_user:
+                raw_c = (msg.get("content") if msg else None)
+                if raw_c is None:
+                    raw_c = payload.get("content") or payload.get("text") or payload.get("message") or obj.get("content") or obj.get("text")
+                if isinstance(raw_c, list) and raw_c and all(isinstance(b, dict) and b.get("type") == "tool_result" for b in raw_c):
+                    is_user = False
+                if is_user:
+                    txt = self._extract_text_from_content(raw_c).strip()
+                    has_event = True
+                    if sess_first_ts is None or ts < sess_first_ts:
+                        sess_first_ts = ts
+                    ag = self._ensure_agent(agent_id, display)
+                    ag["user_messages"] += 1
+                    sess_user += 1
+                    est_chars += len(txt)
+                    if not sess_title and is_meaningful_user_prompt(txt):
+                        sess_title = scrub_text(txt, 70)
+                    self.record_activity_ts(agent_id, display, ts, kind="user_msg", context_title=sess_title)
+                    if txt:
+                        self.analyze_user_prompt(agent_id, display, ts, txt)
+
+            if is_asst:
+                has_event = True
+                if sess_first_ts is None or ts < sess_first_ts:
+                    sess_first_ts = ts
+                ag = self._ensure_agent(agent_id, display)
+                ag["assistant_turns"] += 1
+                sess_turns += 1
+                raw_c = (msg.get("content") if msg else None) or payload.get("content") or obj.get("content") or ""
+                est_chars += len(self._extract_text_from_content(raw_c))
+                self.record_activity_ts(agent_id, display, ts, kind="turn", context_title=sess_title)
+                if isinstance(raw_c, list):
+                    for b in raw_c:
+                        if isinstance(b, dict) and b.get("type") in ("tool_use", "tool_call", "function_call"):
+                            self.record_tool(agent_id, display, b.get("name", "tool"), ts=ts)
+                            sess_tools += 1
+
+            tcs = (msg.get("tool_calls") if msg else None) or payload.get("tool_calls") or obj.get("tool_calls")
+            if isinstance(tcs, list):
+                for tc in tcs:
+                    has_event = True
+                    if sess_first_ts is None or ts < sess_first_ts:
+                        sess_first_ts = ts
+                    if isinstance(tc, dict):
+                        fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+                        tname = fn.get("name") or tc.get("name") or tc.get("tool") or "tool"
+                    else:
+                        tname = str(tc)
+                    self.record_tool(agent_id, display, tname, ts=ts)
+                    sess_tools += 1
+            elif typ in ("tool_call", "tool_use", "function_call", "tool.start", "tool_execution"):
+                has_event = True
+                if sess_first_ts is None or ts < sess_first_ts:
+                    sess_first_ts = ts
+                tname = payload.get("name") or payload.get("tool") or obj.get("name") or obj.get("tool") or "tool"
+                self.record_tool(agent_id, display, str(tname), ts=ts)
+                sess_tools += 1
+
+            usage = (msg.get("usage") if msg else None) or payload.get("usage") or obj.get("usage")
+            if isinstance(usage, dict):
+                in_t = int(usage.get("input_tokens") or usage.get("prompt_tokens") or usage.get("inputTokens") or 0)
+                out_t = int(usage.get("output_tokens") or usage.get("completion_tokens") or usage.get("outputTokens") or 0)
+                cr_t = int(usage.get("cache_read_input_tokens") or usage.get("cached_tokens") or usage.get("cache_read_tokens") or 0)
+                cw_t = int(usage.get("cache_creation_input_tokens") or usage.get("cache_write_tokens") or 0)
+                if in_t + out_t + cr_t + cw_t > 0:
+                    saw_tokens = True
+                    non_c = max(0, in_t - cr_t) if in_t >= cr_t else in_t
+                    self.record_tokens(agent_id, display, cur_model, non_cached_in=non_c, cache_read=cr_t, cache_write=cw_t, out=out_t)
+
+        if has_event and sess_first_ts is not None:
+            if not saw_tokens and est_chars > 0:
+                est_tok = max(1, int(est_chars / 0.7))
+                self.record_tokens(agent_id, display, cur_model, non_cached_in=int(est_tok * 0.4), out=int(est_tok * 0.6), exact_cost_usd=0.0, count_call=False)
+            ag = self._ensure_agent(agent_id, display)
+            ag["sessions"] += 1
+            ag["interactive_sessions"] += 1
+            self.record_activity_ts(agent_id, display, sess_first_ts, kind="session", context_title=sess_title)
+            self.add_session_record(agent_id, display, sess_id, sess_first_ts, sess_title, turns=max(sess_turns, sess_user), tool_calls=sess_tools)
+            return True
+        return False
+
+    def _collect_jsonl_glob(self, agent_id: str, display: str, patterns: List[str]) -> None:
+        if not self.allow_agent(agent_id):
+            return
+        seen_paths: Set[str] = set()
+        for pat in patterns:
+            for fp in glob.glob(pat, recursive=True):
+                p = Path(fp)
+                if not p.is_file():
+                    continue
+                rkey = str(p.resolve())
+                if rkey in seen_paths:
+                    continue
+                seen_paths.add(rkey)
+                low_name = p.name.lower()
+                if any(bad in low_name for bad in ("auth", "token", "secret", "credential", "config", "settings", "session_index")):
+                    continue
+                try:
+                    mtime = dt.datetime.fromtimestamp(p.stat().st_mtime)
+                except Exception:
+                    mtime = None
+                lines = self._read_lines_maybe_zstd(p)
+                if lines is None:
+                    if self.in_year(mtime):
+                        ag = self._ensure_agent(agent_id, display)
+                        ag["sessions"] += 1
+                        ag["interactive_sessions"] += 1
+                        self.record_activity_ts(agent_id, display, mtime, kind="session", context_title=f"{display} 会话")
+                    continue
+                if p.suffix.lower() == ".json":
+                    try:
+                        data = json.loads("\n".join(lines))
+                        if isinstance(data, list):
+                            lines = [json.dumps(x, ensure_ascii=False) for x in data if isinstance(x, dict)]
+                        elif isinstance(data, dict):
+                            arr = data.get("messages") or data.get("history") or data.get("events") or data.get("items")
+                            if isinstance(arr, list):
+                                lines = [json.dumps(x, ensure_ascii=False) for x in arr if isinstance(x, dict)]
+                    except Exception:
+                        continue
+                self._ingest_generic_jsonl(agent_id, display, p.stem, lines, fallback_ts=mtime)
+
+    # -----------------------------------------------------------------------
+    # Adapter 8: Hermes Agent (~/.hermes/state.db & sessions/)
+    # -----------------------------------------------------------------------
+    def collect_hermes(self, home: Path) -> None:
+        if not self.allow_agent("hermes"):
+            return
+        h_dir = Path(os.environ.get("HERMES_HOME", "")).expanduser() if os.environ.get("HERMES_HOME") else (home / ".hermes")
+        if not h_dir.exists():
+            return
+        agent_id, display = "hermes", "Hermes Agent"
+        seen_sids: Set[str] = set()
+
+        db_path = h_dir / "state.db"
+        if db_path.exists():
+            try:
+                conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+                tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+                sess_meta: Dict[str, Tuple[Optional[dt.datetime], str, str]] = {}
+                if "sessions" in tables:
+                    cols = [r[1] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()]
+                    id_col = "id" if "id" in cols else ("session_id" if "session_id" in cols else cols[0])
+                    ts_col = next((c for c in ("created_at", "started_at", "updated_at", "timestamp") if c in cols), None)
+                    title_col = next((c for c in ("title", "name", "summary") if c in cols), None)
+                    model_col = next((c for c in ("model", "model_name") if c in cols), None)
+                    q_cols = [id_col] + [c for c in (ts_col, title_col, model_col) if c]
+                    for row in conn.execute(f"SELECT {', '.join(q_cols)} FROM sessions"):
+                        sid = str(row[0])
+                        idx = 1
+                        ts = parse_timestamp(row[idx]) if ts_col else None
+                        if ts_col:
+                            idx += 1
+                        title = str(row[idx] or "") if title_col else ""
+                        if title_col:
+                            idx += 1
+                        model = str(row[idx] or "unknown") if model_col else "unknown"
+                        sess_meta[sid] = (ts, title, model)
+
+                if "messages" in tables:
+                    cols = [r[1] for r in conn.execute("PRAGMA table_info(messages)").fetchall()]
+                    sid_col = next((c for c in ("session_id", "conversation_id", "thread_id") if c in cols), None)
+                    role_col = next((c for c in ("role", "sender", "type") if c in cols), None)
+                    content_col = next((c for c in ("content", "text", "body", "message") if c in cols), None)
+                    ts_col = next((c for c in ("created_at", "timestamp", "ts") if c in cols), None)
+                    if sid_col and role_col and content_col:
+                        by_sid: Dict[str, List[str]] = collections.defaultdict(list)
+                        q_cols = [sid_col, role_col, content_col] + ([ts_col] if ts_col else [])
+                        for row in conn.execute(f"SELECT {', '.join(q_cols)} FROM messages"):
+                            sid = str(row[0])
+                            rec: Dict[str, Any] = {"role": row[1], "content": row[2]}
+                            if ts_col:
+                                rec["timestamp"] = row[3]
+                            meta = sess_meta.get(sid)
+                            if meta and meta[2] != "unknown":
+                                rec["model"] = meta[2]
+                            by_sid[sid].append(json.dumps(rec, ensure_ascii=False))
+                        for sid, lines in by_sid.items():
+                            meta = sess_meta.get(sid, (None, "", "unknown"))
+                            if self._ingest_generic_jsonl(agent_id, display, sid, lines, fallback_ts=meta[0], default_title=meta[1]):
+                                seen_sids.add(sid)
+                conn.close()
+            except Exception:
+                pass
+
+        if (h_dir / "sessions").exists():
+            for fp in glob.glob(str(h_dir / "sessions" / "**" / "*.json*"), recursive=True):
+                p = Path(fp)
+                if p.stem in seen_sids or not p.is_file():
+                    continue
+                self._collect_jsonl_glob(agent_id, display, [str(p)])
+
+    # -----------------------------------------------------------------------
+    # Adapter 9: OpenCode (~/.local/share/opencode/)
+    # -----------------------------------------------------------------------
+    def collect_opencode(self, home: Path) -> None:
+        if not self.allow_agent("opencode"):
+            return
+        roots = [
+            home / ".local" / "share" / "opencode",
+            home / "AppData" / "Local" / "opencode",
+            home / "AppData" / "Roaming" / "opencode",
+            home / ".opencode",
+        ]
+        agent_id, display = "opencode", "OpenCode"
+        seen_sids: Set[str] = set()
+        for root in roots:
+            if not root.exists():
+                continue
+            db_path = root / "opencode.db"
+            if db_path.exists():
+                try:
+                    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+                    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+                    if "session" in tables:
+                        scols = [r[1] for r in conn.execute("PRAGMA table_info(session)").fetchall()]
+                        id_c = "id" if "id" in scols else scols[0]
+                        ti_c = "title" if "title" in scols else None
+                        ts_c = next((c for c in ("time_created", "created_at", "time_updated") if c in scols), None)
+                        sess_rows = conn.execute(f"SELECT {id_c}" + (f", {ti_c}" if ti_c else ", ''") + (f", {ts_c}" if ts_c else ", NULL") + " FROM session").fetchall()
+                        msg_by_sess: Dict[str, List[str]] = collections.defaultdict(list)
+                        if "message" in tables:
+                            mcols = [r[1] for r in conn.execute("PRAGMA table_info(message)").fetchall()]
+                            if "session_id" in mcols and "data" in mcols:
+                                mts_c = "time_created" if "time_created" in mcols else None
+                                for mrow in conn.execute("SELECT session_id, data" + (f", {mts_c}" if mts_c else ", NULL") + " FROM message"):
+                                    try:
+                                        d = json.loads(mrow[1]) if isinstance(mrow[1], str) else {}
+                                    except Exception:
+                                        continue
+                                    if isinstance(d, dict):
+                                        if mrow[2] and not d.get("timestamp"):
+                                            d["timestamp"] = mrow[2]
+                                        msg_by_sess[str(mrow[0])].append(json.dumps(d, ensure_ascii=False))
+                        for sid, title, raw_ts in sess_rows:
+                            sid = str(sid)
+                            ts = parse_timestamp(raw_ts)
+                            if sid in msg_by_sess:
+                                if self._ingest_generic_jsonl(agent_id, display, sid, msg_by_sess[sid], fallback_ts=ts, default_title=str(title or "")):
+                                    seen_sids.add(sid)
+                            elif self.in_year(ts):
+                                seen_sids.add(sid)
+                                ag = self._ensure_agent(agent_id, display)
+                                ag["sessions"] += 1
+                                ag["interactive_sessions"] += 1
+                                self.record_activity_ts(agent_id, display, ts, kind="session", context_title=str(title or ""))
+                                self.add_session_record(agent_id, display, sid, ts, str(title or ""))
+                    conn.close()
+                except Exception:
+                    pass
+            if (root / "storage").exists() and not seen_sids:
+                self._collect_jsonl_glob(agent_id, display, [str(root / "storage" / "message" / "**" / "*.json")])
+
+    # -----------------------------------------------------------------------
+    # Adapters 10-16: OpenClaw, DeepSeek Harness (dsh), Kimi Code,
+    #                 Qwen Code, Grok Build, Qoder CLI, Pi / Oh My Pi
+    # -----------------------------------------------------------------------
+    def collect_cli_agents_extended(self, home: Path) -> None:
+        oc_root = Path(os.environ.get("OPENCLAW_HOME", "")).expanduser() if os.environ.get("OPENCLAW_HOME") else (home / ".openclaw")
+        if oc_root.exists():
+            self._collect_jsonl_glob("openclaw", "OpenClaw", [
+                str(oc_root / "agents" / "*" / "sessions" / "*.jsonl"),
+                str(oc_root / "sessions" / "**" / "*.jsonl"),
+            ])
+
+        dsh_root = Path(os.environ.get("DSH_HOME", "")).expanduser() if os.environ.get("DSH_HOME") else (home / ".dsh")
+        if dsh_root.exists():
+            self._collect_jsonl_glob("deepseek_harness", "DeepSeek Harness", [
+                str(dsh_root / "sessions" / "**" / "*.jsonl"),
+                str(dsh_root / "sessions" / "**" / "*.jsonl.zstd"),
+                str(dsh_root / "sessions" / "**" / "*.jsonl.zst"),
+            ])
+
+        kimi_roots = []
+        if os.environ.get("KIMI_CODE_HOME"):
+            kimi_roots.append(Path(os.environ["KIMI_CODE_HOME"]).expanduser())
+        kimi_roots.extend([home / ".kimi-code", home / ".kimi"])
+        kimi_pats = []
+        for kr in kimi_roots:
+            if kr.exists():
+                kimi_pats.extend([
+                    str(kr / "sessions" / "**" / "wire.jsonl"),
+                    str(kr / "sessions" / "**" / "*.jsonl"),
+                ])
+        if kimi_pats:
+            self._collect_jsonl_glob("kimi_code", "Kimi Code", kimi_pats)
+
+        qwen_root = Path(os.environ.get("QWEN_HOME", "")).expanduser() if os.environ.get("QWEN_HOME") else (home / ".qwen")
+        if qwen_root.exists():
+            self._collect_jsonl_glob("qwen_code", "Qwen Code", [
+                str(qwen_root / "tmp" / "*" / "chats" / "*.json"),
+                str(qwen_root / "tmp" / "*" / "logs.json"),
+                str(qwen_root / "projects" / "**" / "*.jsonl"),
+            ])
+
+        grok_root = Path(os.environ.get("GROK_HOME", "")).expanduser() if os.environ.get("GROK_HOME") else (home / ".grok")
+        if grok_root.exists():
+            self._collect_jsonl_glob("grok_build", "Grok Build", [
+                str(grok_root / "sessions" / "**" / "*.jsonl"),
+                str(grok_root / "sessions" / "**" / "*.json"),
+            ])
+
+        qoder_root = home / ".qoder"
+        if qoder_root.exists():
+            self._collect_jsonl_glob("qoder", "Qoder CLI", [
+                str(qoder_root / "projects" / "**" / "*.jsonl"),
+                str(qoder_root / "sessions" / "**" / "*.jsonl"),
+            ])
+
+        pi_pats = []
+        if os.environ.get("PI_CODING_AGENT_SESSION_DIR"):
+            pi_pats.append(str(Path(os.environ["PI_CODING_AGENT_SESSION_DIR"]).expanduser() / "**" / "*.jsonl"))
+        for pr in (home / ".pi" / "agent" / "sessions", home / ".omp" / "sessions"):
+            if pr.exists():
+                pi_pats.append(str(pr / "**" / "*.jsonl"))
+        if pi_pats:
+            self._collect_jsonl_glob("pi_agent", "Pi Agent", pi_pats)
+
+    # -----------------------------------------------------------------------
+    # Adapter 17: Cline / Roo Code / Kilo Code (VS Code Family + Cline CLI)
+    # -----------------------------------------------------------------------
+    def collect_vscode_extensions(self, home: Path) -> None:
+        editor_bases = []
+        for editor in ("Code", "Code - Insiders", "Cursor", "Windsurf", "Trae"):
+            editor_bases.extend([
+                home / "AppData" / "Roaming" / editor / "User" / "globalStorage",
+                home / "Library" / "Application Support" / editor / "User" / "globalStorage",
+                home / ".config" / editor / "User" / "globalStorage",
+            ])
+        ext_map = [
+            ("saoudrizwan.claude-dev", "cline", "Cline"),
+            ("rooveterinaryinc.roo-cline", "roo_code", "Roo Code"),
+            ("kilocode.kilo-code", "kilo_code", "Kilo Code"),
+        ]
+        seen_tasks: Set[str] = set()
+        for base in editor_bases:
+            if not base.exists():
+                continue
+            for ext_id, agent_id, display in ext_map:
+                if not self.allow_agent(agent_id):
+                    continue
+                tdir = base / ext_id / "tasks"
+                if not tdir.exists():
+                    continue
+                for hist_file in glob.glob(str(tdir / "*" / "api_conversation_history.json")):
+                    p = Path(hist_file)
+                    rkey = str(p.resolve())
+                    if rkey in seen_tasks:
+                        continue
+                    seen_tasks.add(rkey)
+                    task_id = p.parent.name
+                    ts = parse_timestamp(task_id) if task_id.isdigit() else None
+                    if ts is None:
+                        try:
+                            ts = dt.datetime.fromtimestamp(p.stat().st_mtime)
+                        except Exception:
+                            ts = None
+                    try:
+                        arr = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
+                    except Exception:
+                        continue
+                    if isinstance(arr, list) and arr:
+                        lines = [json.dumps(x, ensure_ascii=False) for x in arr if isinstance(x, dict)]
+                        self._ingest_generic_jsonl(agent_id, display, task_id, lines, fallback_ts=ts)
+
+        cline_cli = home / ".cline" / "data" / "tasks"
+        if cline_cli.exists() and self.allow_agent("cline"):
+            self._collect_jsonl_glob("cline", "Cline", [str(cline_cli / "*" / "api_conversation_history.json")])
+
+    # -----------------------------------------------------------------------
+    # Adapter 18: Windsurf & Trae (Strictly Read-Only Chat History)
+    # -----------------------------------------------------------------------
+    def collect_windsurf_trae(self, home: Path) -> None:
+        if self.allow_agent("windsurf"):
+            ws_cascade = home / ".codeium" / "windsurf" / "cascade"
+            if ws_cascade.exists():
+                self._collect_jsonl_glob("windsurf", "Windsurf", [
+                    str(ws_cascade / "**" / "*.jsonl"),
+                    str(ws_cascade / "**" / "*.json"),
+                ])
+                if "windsurf" not in self.agents:
+                    for pb in glob.glob(str(ws_cascade / "*.pb")):
+                        try:
+                            ts = dt.datetime.fromtimestamp(Path(pb).stat().st_mtime)
+                        except Exception:
+                            continue
+                        if self.in_year(ts):
+                            ag = self._ensure_agent("windsurf", "Windsurf")
+                            ag["sessions"] += 1
+                            ag["interactive_sessions"] += 1
+                            self.record_activity_ts("windsurf", "Windsurf", ts, kind="session", context_title="Windsurf Cascade 会话")
+
+        if self.allow_agent("trae"):
+            trae_bases = [
+                home / "AppData" / "Roaming" / "Trae" / "User" / "workspaceStorage",
+                home / "Library" / "Application Support" / "Trae" / "User" / "workspaceStorage",
+                home / ".config" / "Trae" / "User" / "workspaceStorage",
+            ]
+            for tb in trae_bases:
+                if not tb.exists():
+                    continue
+                for dbp in glob.glob(str(tb / "*" / "state.vscdb")):
+                    try:
+                        conn = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True)
+                        for k, v in conn.execute(
+                            "SELECT key, value FROM ItemTable WHERE (key LIKE '%chat%session%' OR key LIKE '%icube%chat%' OR key LIKE '%trae%chat%') AND key NOT LIKE '%token%' AND key NOT LIKE '%auth%' LIMIT 50"
+                        ):
+                            if not v or not isinstance(v, str) or not v.lstrip().startswith(("{", "[")):
+                                continue
+                            try:
+                                obj = json.loads(v)
+                            except Exception:
+                                continue
+                            convs = obj if isinstance(obj, list) else [obj]
+                            for idx, c in enumerate(convs):
+                                if not isinstance(c, dict):
+                                    continue
+                                msgs = c.get("messages") or c.get("requests") or c.get("turns") or []
+                                if isinstance(msgs, list) and msgs:
+                                    ts = parse_timestamp(c.get("createdAt") or c.get("creationDate") or c.get("timestamp"))
+                                    if ts is None:
+                                        ts = dt.datetime.fromtimestamp(Path(dbp).stat().st_mtime)
+                                    lines = [json.dumps(m, ensure_ascii=False) for m in msgs if isinstance(m, dict)]
+                                    self._ingest_generic_jsonl("trae", "Trae", f"trae_{idx}", lines, fallback_ts=ts, default_title=str(c.get("title") or ""))
+                        conn.close()
+                    except Exception:
+                        pass
+
+    # -----------------------------------------------------------------------
+    # Adapter 19: Aider (.aider.chat.history.md)
+    # -----------------------------------------------------------------------
+    def collect_aider(self, home: Path, extra_paths: Optional[List[str]] = None) -> None:
+        if not self.allow_agent("aider"):
+            return
+        cands = [home / ".aider.chat.history.md"]
+        for ep in (extra_paths or []):
+            cands.append(Path(ep).expanduser())
+        agent_id, display = "aider", "Aider"
+        sess_re = re.compile(r"^#\s+aider chat started at\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})", re.I)
+        for p in cands:
+            if not p.exists() or not p.is_file():
+                continue
+            try:
+                text = p.read_text(encoding="utf-8", errors="ignore")
+            except Exception:
+                continue
+            cur_ts: Optional[dt.datetime] = None
+            cur_title = ""
+            for line in text.splitlines():
+                m = sess_re.match(line.strip())
+                if m:
+                    cur_ts = parse_timestamp(m.group(1))
+                    cur_title = ""
+                    if self.in_year(cur_ts):
+                        ag = self._ensure_agent(agent_id, display)
+                        ag["sessions"] += 1
+                        ag["interactive_sessions"] += 1
+                        self.record_activity_ts(agent_id, display, cur_ts, kind="session", context_title="Aider 对话")
+                    continue
+                if line.startswith("#### ") and self.in_year(cur_ts):
+                    prompt = line[5:].strip()
+                    if prompt and not prompt.startswith("/"):
+                        ag = self._ensure_agent(agent_id, display)
+                        ag["user_messages"] += 1
+                        ag["assistant_turns"] += 1
+                        if not cur_title:
+                            cur_title = scrub_text(prompt, 70)
+                        self.record_activity_ts(agent_id, display, cur_ts, kind="user_msg", context_title=cur_title)
+                        self.analyze_user_prompt(agent_id, display, cur_ts, prompt)
+                        self.record_tokens(agent_id, display, "aider", non_cached_in=max(20, int(len(prompt) / 0.7)), out=max(80, int(len(prompt) * 2.5)), exact_cost_usd=0.0, count_call=False)
+
+    # -----------------------------------------------------------------------
+    # Universal Web / App Chat Export Importer (Doubao / Kimi / Qwen / DeepSeek / ChatGPT / Claude)
+    # -----------------------------------------------------------------------
+    @staticmethod
+    def _detect_web_platform(hint: str, override: str = "") -> Tuple[str, str]:
+        probe = (override or hint or "").lower()
+        for kws, aid, disp in WEB_PLATFORM_HINTS:
+            if any(k in probe for k in kws):
+                return aid, disp
+        if override:
+            slug = re.sub(r"[^a-z0-9_]+", "_", override.strip().lower()).strip("_") or "ai_chat"
+            return slug, override.strip()
+        return "ai_chat", "AI 搭子"
+
+    def _ingest_chat_turn_list(
+        self,
+        agent_id: str,
+        display: str,
+        sess_id: str,
+        title: str,
+        turns: List[Tuple[str, str, Optional[dt.datetime], str]],
+        fallback_ts: Optional[dt.datetime],
+    ) -> None:
+        if not self.allow_agent(agent_id) or not turns:
+            return
+        sess_first_ts: Optional[dt.datetime] = None
+        sess_title = scrub_text(title, 70) if title else ""
+        u_cnt = 0
+        a_cnt = 0
+        est_in_chars = 0
+        est_out_chars = 0
+        last_model = "unknown"
+
+        for role, text, ts, model in turns:
+            t_use = ts or fallback_ts
+            if not self.in_year(t_use):
+                continue
+            if sess_first_ts is None or t_use < sess_first_ts:
+                sess_first_ts = t_use
+            mn = normalize_model_name(model)
+            if mn != "unknown":
+                last_model = mn
+            if role == "user":
+                ag = self._ensure_agent(agent_id, display)
+                ag["user_messages"] += 1
+                u_cnt += 1
+                est_in_chars += len(text)
+                if not sess_title and is_meaningful_user_prompt(text):
+                    sess_title = scrub_text(text, 70)
+                self.record_activity_ts(agent_id, display, t_use, kind="user_msg", context_title=sess_title)
+                self.analyze_user_prompt(agent_id, display, t_use, text)
+            elif role == "assistant":
+                ag = self._ensure_agent(agent_id, display)
+                ag["assistant_turns"] += 1
+                a_cnt += 1
+                est_out_chars += len(text)
+                self.record_activity_ts(agent_id, display, t_use, kind="turn", context_title=sess_title)
+
+        if sess_first_ts is not None and (u_cnt > 0 or a_cnt > 0):
+            ag = self._ensure_agent(agent_id, display)
+            ag["sessions"] += 1
+            ag["interactive_sessions"] += 1
+            self.record_activity_ts(agent_id, display, sess_first_ts, kind="session", context_title=sess_title)
+            self.add_session_record(agent_id, display, sess_id, sess_first_ts, sess_title, turns=max(a_cnt, u_cnt), tool_calls=0)
+            in_tok = max(1, int(est_in_chars / 0.7)) if est_in_chars else 0
+            out_tok = max(1, int(est_out_chars / 0.7)) if est_out_chars else 0
+            if in_tok + out_tok > 0:
+                model_label = last_model if last_model != "unknown" else display
+                self.record_tokens(agent_id, display, model_label, non_cached_in=in_tok, out=out_tok, exact_cost_usd=0.0, count_call=True)
+
+    def _import_json_export_obj(self, data: Any, source_name: str, fallback_ts: Optional[dt.datetime], platform_override: str = "") -> None:
+        if isinstance(data, dict):
+            for wrap_k in ("conversations", "chats", "sessions", "data", "items", "records"):
+                if isinstance(data.get(wrap_k), list) and data[wrap_k] and isinstance(data[wrap_k][0], dict):
+                    first_el = data[wrap_k][0]
+                    if any(k in first_el for k in ("mapping", "chat_messages", "messages", "history", "turns", "title")):
+                        data = data[wrap_k]
+                        break
+        convs = data if isinstance(data, list) else ([data] if isinstance(data, dict) else [])
+
+        probe_hint = source_name
+        if convs and isinstance(convs[0], dict):
+            c0 = convs[0]
+            if "mapping" in c0 and any(k in c0 for k in ("current_node", "gizmo_id", "conversation_id")):
+                probe_hint = f"{source_name} chatgpt"
+            elif "chat_messages" in c0 and "uuid" in c0:
+                probe_hint = f"{source_name} claude"
+            elif "mapping" in c0 and "inserted_at" in c0:
+                probe_hint = f"{source_name} deepseek"
+            elif c0.get("platform") or c0.get("source") or c0.get("app"):
+                probe_hint = f"{source_name} {c0.get('platform') or c0.get('source') or c0.get('app')}"
+
+        default_aid, default_disp = self._detect_web_platform(probe_hint, platform_override)
+
+        for idx, conv in enumerate(convs):
+            if not isinstance(conv, dict):
+                continue
+            conv_hint = f"{probe_hint} {conv.get('platform') or ''} {conv.get('source') or ''} {conv.get('model') or ''}"
+            aid, disp = self._detect_web_platform(conv_hint, platform_override) if not platform_override else (default_aid, default_disp)
+            title = str(conv.get("title") or conv.get("name") or conv.get("topic") or "")
+            sid = str(conv.get("id") or conv.get("uuid") or conv.get("conversation_id") or f"{Path(source_name).stem}_{idx}")
+            conv_ts = (
+                parse_timestamp(conv.get("create_time") or conv.get("created_at") or conv.get("createdAt") or conv.get("inserted_at") or conv.get("update_time") or conv.get("updated_at") or conv.get("date"))
+                or fallback_ts
+            )
+            turns: List[Tuple[str, str, Optional[dt.datetime], str]] = []
+
+            if isinstance(conv.get("mapping"), dict):
+                for node in conv["mapping"].values():
+                    if not isinstance(node, dict):
+                        continue
+                    msg = node.get("message")
+                    if not isinstance(msg, dict):
+                        continue
+                    author = msg.get("author") if isinstance(msg.get("author"), dict) else {}
+                    role_raw = str(author.get("role") or msg.get("role") or "").lower()
+                    role = "user" if role_raw in ("user", "human") else ("assistant" if role_raw in ("assistant", "model", "ai") else "")
+                    if not role:
+                        continue
+                    ts = parse_timestamp(msg.get("create_time") or msg.get("inserted_at") or msg.get("created_at")) or conv_ts
+                    content_obj = msg.get("content")
+                    if isinstance(content_obj, dict) and isinstance(content_obj.get("parts"), list):
+                        txt = "\n".join(str(x) for x in content_obj["parts"] if isinstance(x, str))
+                    elif isinstance(msg.get("fragments"), list):
+                        txt = "\n".join(str(f.get("content", "")) for f in msg["fragments"] if isinstance(f, dict) and f.get("type") != "THINK")
+                    else:
+                        txt = self._extract_text_from_content(content_obj)
+                    meta = msg.get("metadata") if isinstance(msg.get("metadata"), dict) else {}
+                    model = str(meta.get("model_slug") or msg.get("model") or conv.get("default_model_slug") or "unknown")
+                    if txt.strip():
+                        turns.append((role, txt.strip(), ts, model))
+            else:
+                arr = conv.get("chat_messages") or conv.get("messages") or conv.get("history") or conv.get("turns") or conv.get("items")
+                if isinstance(arr, list):
+                    for m in arr:
+                        if not isinstance(m, dict):
+                            continue
+                        role_raw = str(m.get("role") or m.get("sender") or m.get("author") or m.get("type") or "").strip().lower()
+                        if role_raw in ("user", "human", "me", "question", "我", "用户", "提问"):
+                            role = "user"
+                        elif role_raw in ("assistant", "ai", "bot", "model", "answer", "doubao", "kimi", "qwen", "deepseek", "claude", "chatgpt", "豆包", "千问", "通义千问", "回复"):
+                            role = "assistant"
+                        else:
+                            continue
+                        ts = parse_timestamp(m.get("created_at") or m.get("create_time") or m.get("timestamp") or m.get("time") or m.get("createdAt")) or conv_ts
+                        raw_c = m.get("text") if m.get("text") is not None else (m.get("content") if m.get("content") is not None else m.get("message"))
+                        txt = self._extract_text_from_content(raw_c).strip()
+                        model = str(m.get("model") or conv.get("model") or "unknown")
+                        if txt:
+                            turns.append((role, txt, ts, model))
+
+            self._ingest_chat_turn_list(aid, disp, sid, title, turns, fallback_ts=conv_ts)
+
+    def _import_markdown_or_text_export(self, text: str, source_name: str, fallback_ts: Optional[dt.datetime], platform_override: str = "") -> None:
+        aid, disp = self._detect_web_platform(f"{source_name} {text[:300]}", platform_override)
+        date_m = re.search(r"(20\d{2}[-/]\d{1,2}[-/]\d{1,2}(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?)", text[:500]) or re.search(
+            r"(20\d{2}[-_]\d{2}[-_]\d{2})", source_name
+        )
+        base_ts = fallback_ts
+        if date_m:
+            norm = date_m.group(1).replace("/", "-").replace("_", "-")
+            parsed = parse_timestamp(norm)
+            if parsed:
+                base_ts = parsed
+
+        title = Path(source_name).stem
+        title_m = re.search(r"^#\s+(.+)$", text[:400], re.M)
+        if title_m:
+            title = title_m.group(1).strip()
+
+        user_hdr = re.compile(
+            r"^(?:#{1,4}\s*|\*\*|>\s*)?(?:User|Human|Me|Prompt|Question|我|用户|提问)(?:\*\*|\s*[:：]|(?:\s*\(.*?\))?\s*[:：]?)\s*(.*)$",
+            re.I,
+        )
+        asst_hdr = re.compile(
+            r"^(?:#{1,4}\s*|\*\*|>\s*)?(?:Assistant|AI|Model|Bot|Answer|Doubao|Kimi|Qwen|DeepSeek|ChatGPT|Claude|豆包|通义千问|千问|元宝|回答|回复)(?:\*\*|\s*[:：]|(?:\s*\(.*?\))?\s*[:：]?)\s*(.*)$",
+            re.I,
+        )
+        inline_ts_re = re.compile(r"(20\d{2}[-/]\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?)")
+
+        turns: List[Tuple[str, str, Optional[dt.datetime], str]] = []
+        cur_role = ""
+        cur_buf: List[str] = []
+        cur_ts = base_ts
+
+        def flush() -> None:
+            if cur_role and cur_buf:
+                body = "\n".join(cur_buf).strip()
+                if body:
+                    turns.append((cur_role, body, cur_ts, disp))
+
+        for line in text.splitlines():
+            s = line.strip()
+            um = user_hdr.match(s)
+            am = asst_hdr.match(s) if not um else None
+            if um and len(s) < 120:
+                flush()
+                cur_role = "user"
+                cur_buf = [um.group(1).strip()] if um.group(1).strip() else []
+                tm = inline_ts_re.search(s)
+                if tm:
+                    cur_ts = parse_timestamp(tm.group(1).replace("/", "-")) or cur_ts
+            elif am and len(s) < 120:
+                flush()
+                cur_role = "assistant"
+                cur_buf = [am.group(1).strip()] if am.group(1).strip() else []
+                tm = inline_ts_re.search(s)
+                if tm:
+                    cur_ts = parse_timestamp(tm.group(1).replace("/", "-")) or cur_ts
+            elif cur_role:
+                cur_buf.append(line)
+        flush()
+        self._ingest_chat_turn_list(aid, disp, Path(source_name).stem, title, turns, fallback_ts=base_ts)
+
+    def import_export_path(self, raw_path: str, platform_override: str = "") -> None:
+        p = Path(raw_path).expanduser()
+        if not p.exists():
+            print(f"[WARN] Export path not found: {p}", file=sys.stderr)
+            return
+        files: List[Path] = []
+        if p.is_dir():
+            for ext in ("*.json", "*.jsonl", "*.zip", "*.md", "*.txt"):
+                files.extend(p.rglob(ext))
+        else:
+            files.append(p)
+
+        for fp in files:
+            try:
+                mtime = dt.datetime.fromtimestamp(fp.stat().st_mtime)
+            except Exception:
+                mtime = None
+            suf = fp.suffix.lower()
+            if suf == ".zip":
+                try:
+                    with zipfile.ZipFile(fp, "r") as zf:
+                        for info in zf.infolist():
+                            if info.is_dir():
+                                continue
+                            inner_suf = Path(info.filename).suffix.lower()
+                            if inner_suf not in (".json", ".jsonl", ".md", ".txt"):
+                                continue
+                            raw_txt = zf.read(info.filename).decode("utf-8", errors="ignore")
+                            inner_name = f"{fp.stem}/{info.filename}"
+                            if inner_suf == ".json":
+                                try:
+                                    self._import_json_export_obj(json.loads(raw_txt), inner_name, mtime, platform_override)
+                                except Exception:
+                                    pass
+                            elif inner_suf == ".jsonl":
+                                aid, disp = self._detect_web_platform(inner_name, platform_override)
+                                self._ingest_generic_jsonl(aid, disp, Path(info.filename).stem, raw_txt.splitlines(), fallback_ts=mtime)
+                            else:
+                                self._import_markdown_or_text_export(raw_txt, inner_name, mtime, platform_override)
+                except Exception:
+                    continue
+            elif suf == ".json":
+                try:
+                    obj = json.loads(fp.read_text(encoding="utf-8", errors="ignore"))
+                    self._import_json_export_obj(obj, str(fp.name), mtime, platform_override)
+                except Exception:
+                    continue
+            elif suf == ".jsonl":
+                aid, disp = self._detect_web_platform(str(fp.name), platform_override)
+                self._ingest_generic_jsonl(aid, disp, fp.stem, fp.read_text(encoding="utf-8", errors="ignore").splitlines(), fallback_ts=mtime)
+            elif suf in (".md", ".txt"):
+                try:
+                    self._import_markdown_or_text_export(fp.read_text(encoding="utf-8", errors="ignore"), str(fp.name), mtime, platform_override)
+                except Exception:
+                    continue
+
+    # -----------------------------------------------------------------------
     # Serialization (Bundle Export & Multi-Device Merge)
     # -----------------------------------------------------------------------
     def to_raw_bundle(self) -> Dict[str, Any]:
@@ -1674,7 +2650,8 @@ def build_final_summary(collector: AgentCollector) -> Tuple[Dict[str, Any], Dict
 
     layout_hints = {
         "edition": "multi_agent" if active_agents_count >= 2 else "single_agent",
-        "primary_agent_name": agents_list[0]["name"] if agents_list else "AI Agent",
+        "interaction_mode": "agent" if total_tools > 0 else "chat",
+        "primary_agent_name": agents_list[0]["name"] if agents_list else "AI 搭子",
         "heatmap_mode": "full_year" if active_months_count >= 5 else "focused_season",
         "active_months": months_sorted,
         "has_proxy_stats": ps["requests"] > 0,
@@ -1683,8 +2660,10 @@ def build_final_summary(collector: AgentCollector) -> Tuple[Dict[str, Any], Dict
         "multi_device": len(used_devices) >= 2,
     }
 
+    avg_turns_per_session = round((total_user_msgs + total_turns) / total_sessions, 1) if total_sessions > 0 else 0.0
+
     stats = {
-        "schema_version": "2.0",
+        "schema_version": "2.2",
         "year": raw["year"],
         "generated_at": raw["generated_at"],
         "devices": used_devices,
@@ -1703,6 +2682,8 @@ def build_final_summary(collector: AgentCollector) -> Tuple[Dict[str, Any], Dict
             "background_sessions": total_bg,
             "total_user_messages": total_user_msgs,
             "total_assistant_turns": total_turns,
+            "total_messages": total_user_msgs + total_turns,
+            "avg_turns_per_session": avg_turns_per_session,
             "total_tool_calls": total_tools,
             "assist_per_msg": assist_per_msg,
             "total_tokens": total_tokens,
@@ -1805,14 +2786,17 @@ def build_final_summary(collector: AgentCollector) -> Tuple[Dict[str, Any], Dict
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Agent Wrapped v2 local multi-agent stats & word-cloud collector")
+    parser = argparse.ArgumentParser(description="My AI Year v2.2 — universal local AI/Agent stats & web-export collector")
     parser.add_argument("--year", type=int, default=dt.datetime.now().year, help="Target year")
     parser.add_argument("--device-label", type=str, default="主力机", help="Label for this machine")
-    parser.add_argument("--only-agent", type=str, default="", help="Optional: filter to a single agent (e.g. workbuddy, antigravity, codex, claude_code)")
+    parser.add_argument("--only-agent", type=str, default="", help="Optional: filter to a single agent/platform ID (e.g. workbuddy, claude_code, codex, doubao, kimi)")
+    parser.add_argument("--import-export", type=str, action="append", default=[], help="Import exported web/app chat logs (.json, .jsonl, .zip, .md, .txt, or folder) from Doubao/Kimi/Qwen/DeepSeek/ChatGPT/Claude")
+    parser.add_argument("--import-platform", type=str, default="", help="Optional platform override for --import-export (e.g. doubao, kimi, qwen, deepseek, chatgpt)")
+    parser.add_argument("--aider-history", type=str, action="append", default=[], help="Optional extra .aider.chat.history.md path(s)")
     parser.add_argument("--export-bundle", type=str, default="", help="Export sanitized bundle JSON (use '-' for stdout)")
     parser.add_argument("--merge-bundle", type=str, action="append", default=[], help="Merge exported device bundles")
     parser.add_argument("--out-dir", type=str, default="./output", help="Output directory")
-    parser.add_argument("--skip-local", action="store_true", help="Only merge bundles without scanning local machine")
+    parser.add_argument("--skip-local", action="store_true", help="Skip scanning local machine (useful for pure --import-export or --merge-bundle)")
     args = parser.parse_args()
 
     collector = AgentCollector(year=args.year, device_label=args.device_label, only_agent=args.only_agent)
@@ -1826,6 +2810,16 @@ def main() -> None:
         collector.collect_workbuddy(home)
         collector.collect_gemini_cli(home)
         collector.collect_cursor(home)
+        collector.collect_hermes(home)
+        collector.collect_opencode(home)
+        collector.collect_cli_agents_extended(home)
+        collector.collect_vscode_extensions(home)
+        collector.collect_windsurf_trae(home)
+        collector.collect_aider(home, extra_paths=args.aider_history)
+        collector.apply_cc_switch_fallback()
+
+    for exp_path in args.import_export:
+        collector.import_export_path(exp_path, platform_override=args.import_platform)
 
     for bpath in args.merge_bundle:
         with open(bpath, "r", encoding="utf-8") as fh:
@@ -1839,7 +2833,7 @@ def main() -> None:
         else:
             Path(args.export_bundle).parent.mkdir(parents=True, exist_ok=True)
             Path(args.export_bundle).write_text(payload, encoding="utf-8")
-            print(f"[OK] Exported sanitized v2 bundle -> {args.export_bundle}", file=sys.stderr)
+            print(f"[OK] Exported sanitized bundle -> {args.export_bundle}", file=sys.stderr)
         return
 
     out_dir = Path(args.out_dir)
@@ -1853,8 +2847,8 @@ def main() -> None:
 
     ov = stats["overview"]
     lg = stats["language"]
-    print(f"[OK] Collected {args.year} Agent Wrapped v2 [{stats['layout_hints']['edition']}] -> {stats_path}")
-    print(f"     Agents: {[a['name'] for a in stats['agents']]} | Active days: {ov['active_days']} | Assist/msg: 1:{ov['assist_per_msg']}")
+    print(f"[OK] Collected {args.year} My AI Year [{stats['layout_hints']['edition']} / {stats['layout_hints']['interaction_mode']}] -> {stats_path}")
+    print(f"     Platforms: {[a['name'] for a in stats['agents']]} | Active days: {ov['active_days']} | Messages: {ov['total_user_messages']} | Tool calls: {ov['total_tool_calls']}")
     print(f"     Prompts analyzed: {lg['analyzed_prompts']} ({lg['total_user_chars']:,} chars) | Top words: {[w['word'] for w in lg['word_cloud'][:10]]}")
     print(f"     Temperament: {lg['temperament']}")
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Agent Wrapped v2 — Zero-Dependency Interactive H5 + 10x Xiaohongshu 3:4 PNG Renderer.
+My AI Year v2.2 — Zero-Dependency Interactive H5 + 10x Xiaohongshu 3:4 PNG Renderer.
 
 Themes:
-  - cream-editorial  (Default: Xiaohongshu warm cream magazine + tactile paper grain)
-  - netease-aurora   (Romantic twilight indigo + glowing aurora peach & lavender)
-  - bilibili-pop     (Playful Gen-Z dopamine stickers + bold pop ink frames)
+  - netease-aurora   (Default: Romantic twilight indigo + glowing aurora peach & lavender)
+  - bilibili-pop     (Tokyo Risograph berry + tangerine + electric iris pop frames)
+  - cream-editorial  (Kinfolk warm cream magazine + terracotta & sage paper grain)
   - ink-oriental     (New-Chinese celadon ink wash + cinnabar red seal)
 """
 
@@ -29,7 +29,7 @@ VALID_THEMES = ("cream-editorial", "netease-aurora", "bilibili-pop", "ink-orient
 
 
 def find_chromium_binary() -> Optional[str]:
-    env_bin = os.environ.get("AGENT_WRAPPED_BROWSER")
+    env_bin = os.environ.get("MY_AI_YEAR_BROWSER") or os.environ.get("AGENT_WRAPPED_BROWSER")
     if env_bin and Path(env_bin).exists():
         return env_bin
 
@@ -124,7 +124,7 @@ def render_png_cards(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Render Agent Wrapped v2 H5 report and 10 Xiaohongshu 3:4 PNG cards")
+    parser = argparse.ArgumentParser(description="Render My AI Year H5 report and 10 Xiaohongshu 3:4 PNG cards")
     parser.add_argument("--stats", required=True, help="Path to wrapped_stats.json")
     parser.add_argument("--narrative", required=True, help="Path to narrative.json")
     parser.add_argument("--out-dir", default="./output", help="Output directory")

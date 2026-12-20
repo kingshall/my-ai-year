@@ -6,9 +6,9 @@
 <title>__PAGE_TITLE__</title>
 <style>
   /* =========================================================================
-     Agent Wrapped v2 — Magazine-Grade Xiaohongshu Visual System
+     My AI Year v2.2 — Magazine-Grade Xiaohongshu Visual System
      4 artistic themes:
-       cream-editorial (Default) | netease-aurora | bilibili-pop | ink-oriental
+       netease-aurora (Default) | bilibili-pop | cream-editorial | ink-oriental
      ========================================================================= */
   :root {
     --font-serif: "Noto Serif SC", "Source Han Serif CN", "STSong", "Songti SC", Georgia, serif;
@@ -887,6 +887,7 @@ const PAYLOAD = JSON.parse(document.getElementById("wrapped-data").textContent);
 const STATS = PAYLOAD.stats;
 const NARR = PAYLOAD.narrative;
 const IS_MULTI = (STATS.agents || []).length >= 2;
+const IS_CHAT = (STATS.layout_hints && STATS.layout_hints.interaction_mode === "chat") || ((STATS.overview && STATS.overview.total_tool_calls) || 0) === 0;
 const PAL = ["var(--pal-1)", "var(--pal-2)", "var(--pal-3)", "var(--pal-4)"];
 
 function esc(s) {
@@ -1210,7 +1211,8 @@ function buildCards(mode) {
   const ov = STATS.overview;
   const tp = STATS.time_patterns;
   const lg = STATS.language;
-  const helpFmt = fmtWan(ov.total_tool_calls);
+  const totalMsgs = ov.total_messages || ((ov.total_user_messages || 0) + (ov.total_assistant_turns || 0));
+  const helpFmt = fmtWan(IS_CHAT ? totalMsgs : ov.total_tool_calls);
   const topBar = (idx, label) => `
     <div class="mag-top">
       <span class="mag-chapter"><span class="mag-chapter-dot"></span><span>${esc(label)}</span></span>
@@ -1225,7 +1227,7 @@ function buildCards(mode) {
       ${topBar(1, NARR.p1_cover.issue_tag || `${STATS.year} 年度特刊`)}
       <div class="mag-body" style="justify-content:space-between; margin: 12px 0 10px;">
         <div>
-          <span class="stamp-badge">${IS_MULTI ? `${ov.agents_count} 位 AI 搭子 · ${ov.devices_count} 台设备` : `${esc(STATS.layout_hints.primary_agent_name)} 年度陪伴`}</span>
+          <span class="stamp-badge">${IS_MULTI ? `${ov.agents_count} 位 AI 搭子${ov.devices_count > 1 ? ` · ${ov.devices_count} 台设备` : ""}` : `${esc(STATS.layout_hints.primary_agent_name)} 年度陪伴`}</span>
           <h1 class="cover-headline">${esc(NARR.p1_cover.headline)}</h1>
           <p class="cover-subline">${esc(pick(NARR.p1_cover.subline_public, NARR.p1_cover.subline_private, mode))}</p>
         </div>
@@ -1236,8 +1238,8 @@ function buildCards(mode) {
             <div class="cover-stamp-lbl">并肩陪伴</div>
           </div>
           <div class="cover-stamp">
-            <div class="cover-stamp-val tnum">${helpFmt.v}<small>${helpFmt.u}次</small></div>
-            <div class="cover-stamp-lbl">动手替我忙</div>
+            <div class="cover-stamp-val tnum">${helpFmt.v}<small>${helpFmt.u}${IS_CHAT ? "条" : "次"}</small></div>
+            <div class="cover-stamp-lbl">${IS_CHAT ? "来回畅聊" : "动手替我忙"}</div>
           </div>
           <div class="cover-stamp">
             <div class="cover-stamp-val tnum">${fmtNum(ov.books_equiv)}<small>本</small></div>
@@ -1293,45 +1295,64 @@ function buildCards(mode) {
     </article>
   `;
 
-  // --- P3: TACIT UNDERSTANDING (ZERO JARGON!) ---
+  // --- P3: TACIT UNDERSTANDING (Agent Mode vs Pure-Chat Mode — Zero Jargon!) ---
   const roundEcho = Math.max(1, Math.round(ov.assist_per_msg || 1));
-  const cats = (STATS.tools.by_category || []).slice(0, 4);
-  const maxCat = Math.max(...cats.map((c) => c.count || 1), 1);
-  const choresHtml = cats.map((c, i) => `
+  const avgTurns = Number(ov.avg_turns_per_session || (ov.total_sessions ? totalMsgs / ov.total_sessions : 2)).toFixed(1);
+  let p3BarsTitle = "这一年，它最常替你动手的 4 种活";
+  let p3Bars = (STATS.tools.by_category || []).slice(0, 4).map((c) => ({ label: c.category, count: c.count, unit: "次" }));
+  if (IS_CHAT || !p3Bars.length) {
+    if (IS_MULTI) {
+      p3BarsTitle = "这一年，常伴左右的 AI 搭子阵营";
+      p3Bars = STATS.agents.slice(0, 4).map((a) => ({ label: a.name, count: (a.user_messages || 0) + (a.assistant_turns || 0), unit: "条" }));
+    } else {
+      p3BarsTitle = "这一年，你最爱找它聊天的时段分布";
+      const h = tp.hourly || new Array(24).fill(0);
+      const sumH = (arr) => arr.reduce((acc, hr) => acc + (h[hr] || 0), 0);
+      p3Bars = [
+        { label: "清晨与上午 (06-11点)", count: sumH([6, 7, 8, 9, 10, 11]), unit: "次" },
+        { label: "午后与傍晚 (12-17点)", count: sumH([12, 13, 14, 15, 16, 17]), unit: "次" },
+        { label: "下班与晚间 (18-22点)", count: sumH([18, 19, 20, 21, 22]), unit: "次" },
+        { label: "深夜与凌晨 (23-05点)", count: sumH([23, 0, 1, 2, 3, 4, 5]), unit: "次" },
+      ].sort((a, b) => b.count - a.count);
+    }
+  }
+  const maxCat = Math.max(...p3Bars.map((c) => c.count || 1), 1);
+  const choresHtml = p3Bars.map((c, i) => `
     <div class="chore-item">
       <div class="chore-top">
-        <span class="chore-name">${esc(c.category)}</span>
-        <span class="chore-cnt tnum">${fmtNum(c.count)} 次</span>
+        <span class="chore-name">${esc(c.label)}</span>
+        <span class="chore-cnt tnum">${fmtNum(c.count)} ${c.unit}</span>
       </div>
       <div class="chore-track"><div class="chore-fill" style="width:${Math.max(10, (c.count / maxCat) * 100).toFixed(1)}%; background:${PAL[i % PAL.length]}"></div></div>
     </div>
   `).join("");
   const agMini = IS_MULTI
     ? `<div class="agent-mini-strip">${STATS.agents.slice(0, 4).map((a, i) =>
-        `<span class="soft-pill"><span style="width:7px;height:7px;border-radius:99px;background:${PAL[i % PAL.length]}"></span>${esc(a.name)} · 1句跑${Number(a.assist_per_msg).toFixed(1)}趟</span>`
+        `<span class="soft-pill"><span style="width:7px;height:7px;border-radius:99px;background:${PAL[i % PAL.length]}"></span>${esc(a.name)} · ${a.tool_calls > 0 ? `1句跑${Number(a.assist_per_msg).toFixed(1)}趟` : `${fmtNum(a.sessions)}次长谈`}</span>`
       ).join("")}</div>`
     : `<div class="agent-mini-strip">
-        <span class="soft-pill">共发起 ${fmtNum(ov.total_sessions)} 次合作</span>
+        <span class="soft-pill">共发起 ${fmtNum(ov.total_sessions)} 次${IS_CHAT ? "长谈" : "合作"}</span>
         ${ov.background_sessions > 0 ? `<span class="soft-pill">其中 ${fmtNum(ov.background_sessions)} 次定时静默完成</span>` : ""}
         ${ov.installed_skills_count > 0 ? `<span class="soft-pill">装备 ${ov.installed_skills_count} 项专属技能</span>` : ""}
+        ${IS_CHAT && lg.longest_prompt_chars > 0 ? `<span class="soft-pill">最长一次敲下 ${fmtNum(lg.longest_prompt_chars)} 字</span>` : ""}
        </div>`;
   const c3 = `
     <article class="xhs-card">
-      ${topBar(3, "默契时刻 · 一呼百应")}
+      ${topBar(3, IS_CHAT ? "默契时刻 · 促膝长谈" : "默契时刻 · 一呼百应")}
       <div class="mag-head">
         <h2 class="mag-title">${esc(NARR.p3_tacit.title)}</h2>
         <p class="mag-sub">${esc(NARR.p3_tacit.subtitle)}</p>
       </div>
       <div class="mag-body" style="gap:11px;">
         <div class="tacit-banner">
-          <div class="tacit-huge">一呼<em>${roundEcho}</em>应</div>
+          <div class="tacit-huge">${IS_CHAT ? `均聊<em>${avgTurns}</em>轮` : `一呼<em>${roundEcho}</em>应`}</div>
           <svg viewBox="0 0 180 10" width="160" height="9" style="display:block;margin:2px auto 0;" aria-hidden="true">
             <path d="M6 7 Q90 1 174 6" fill="none" stroke="var(--accent)" stroke-width="3.2" stroke-linecap="round" stroke-opacity="0.65"/>
           </svg>
           <div class="tacit-desc">${esc(NARR.p3_tacit.hero_phrase)}</div>
         </div>
         <div class="paper-card">
-          <div style="font-size:11.5px;font-weight:700;color:var(--ink-muted);margin-bottom:9px;">这一年，它最常替你动手的 4 种活</div>
+          <div style="font-size:11.5px;font-weight:700;color:var(--ink-muted);margin-bottom:9px;">${p3BarsTitle}</div>
           <div class="chore-list">${choresHtml}</div>
         </div>
         ${agMini}
@@ -1340,8 +1361,8 @@ function buildCards(mode) {
         </div>
       </div>
       <div class="mag-foot">
-        <span>你发了 ${fmtNum(ov.total_user_messages)} 条消息，换来 ${fmtNum(ov.total_tool_calls)} 次实打实执行</span>
-        <span class="mag-foot-seal">真·数字搭子</span>
+        <span>${IS_CHAT ? `你发出 ${fmtNum(ov.total_user_messages)} 条提问，收获 ${fmtNum(ov.total_assistant_turns)} 次认真回应` : `你发了 ${fmtNum(ov.total_user_messages)} 条消息，换来 ${fmtNum(ov.total_tool_calls)} 次实打实执行`}</span>
+        <span class="mag-foot-seal">${IS_CHAT ? "真·懂你搭子" : "真·数字搭子"}</span>
       </div>
     </article>
   `;
@@ -1375,7 +1396,10 @@ function buildCards(mode) {
   `;
 
   // --- P5: WEIGHT OF WORDS (Books + Brains + Coffee — Zero Jargon!) ---
-  const topModels = (STATS.models || []).slice(0, 4);
+  const rawModels = (STATS.models || []).slice(0, 4);
+  const topModels = rawModels.length
+    ? rawModels
+    : STATS.agents.slice(0, 4).map((a) => ({ model: a.name, calls: a.assistant_turns || a.sessions, total_tokens: a.total_tokens || a.sessions * 1000 }));
   const maxMT = Math.max(...topModels.map((m) => m.total_tokens || 1), 1);
   const brainRows = topModels.map((m, i) => `
     <div class="chore-item">
@@ -1386,7 +1410,13 @@ function buildCards(mode) {
       <div class="chore-track" style="height:8px;"><div class="chore-fill" style="width:${Math.max(10, (m.total_tokens / maxMT) * 100).toFixed(1)}%; background:${PAL[i % PAL.length]}"></div></div>
     </div>
   `).join("");
-  const tokBillion = (ov.total_tokens / 1e8).toFixed(2);
+  const estChars = Math.round(ov.est_reading_chars || ov.total_tokens * 0.7);
+  const tokLabel = ov.total_tokens >= 1e7
+    ? `累计处理约 ${(ov.total_tokens / 1e8).toFixed(2)} 亿字元`
+    : estChars >= 10000
+      ? `累计交流约 ${(estChars / 10000).toFixed(1)} 万字`
+      : `累计交流约 ${fmtNum(estChars)} 字`;
+  const hasCost = (ov.estimated_cost_usd || 0) > 0.5;
   const c5 = `
     <article class="xhs-card">
       ${topBar(5, "文字的重量")}
@@ -1400,11 +1430,12 @@ function buildCards(mode) {
           <div>
             <div style="font-size:11px;font-weight:700;color:var(--ink-muted);">共同翻过的文字量约等于</div>
             <div class="books-num tnum">${fmtNum(ov.books_equiv)}<small>本</small></div>
-            <div class="books-sub"><strong style="color:var(--ink);">${esc(ov.book_title)}</strong><br/>累计处理约 ${tokBillion} 亿字元</div>
+            <div class="books-sub"><strong style="color:var(--ink);">${esc(ov.book_title)}</strong><br/>${tokLabel}</div>
           </div>
           <div class="mem-stamp">
-            <strong>${ov.cache_hit_rate_pct}%</strong>
-            <span>一点就通<br/>默契记忆</span>
+            ${ov.cache_hit_rate_pct > 0
+              ? `<strong>${ov.cache_hit_rate_pct}%</strong><span>一点就通<br/>默契记忆</span>`
+              : `<strong>${fmtNum(ov.total_sessions)}</strong><span>次深度<br/>对话陪伴</span>`}
           </div>
         </div>
         <div class="paper-card">
@@ -1415,13 +1446,13 @@ function buildCards(mode) {
         <div class="coffee-card">
           <div style="display:flex;align-items:center;gap:9px;">
             ${svgCoffeeIcon()}
-            <span style="font-size:12.5px;font-weight:700;color:var(--ink);">${esc(NARR.p5_weight.coffee_label || "相当于这一年请它喝了")}</span>
+            <span style="font-size:12.5px;font-weight:700;color:var(--ink);">${esc(hasCost ? (NARR.p5_weight.coffee_label || "相当于这一年请它喝了") : "你今年亲手敲下的字数约等于")}</span>
           </div>
-          <span class="coffee-val tnum">${fmtNum(ov.luckin_cups_equiv)} 杯瑞幸</span>
+          <span class="coffee-val tnum">${hasCost ? `${fmtNum(ov.luckin_cups_equiv)} 杯瑞幸` : `${fmtNum(lg.user_essays_equiv || 1)} 篇长文`}</span>
         </div>
       </div>
       <div class="mag-foot">
-        <span>含自动记忆复用，省去反复重复解释的繁琐</span>
+        <span>${ov.cache_hit_rate_pct > 0 ? "含自动记忆复用，省去反复重复解释的繁琐" : "每一次认真提问，都被稳稳接住"}</span>
         <span class="mag-foot-seal">博闻强记</span>
       </div>
     </article>
@@ -1455,7 +1486,7 @@ function buildCards(mode) {
         <div class="night-stamps">
           <div class="n-stamp"><strong class="tnum">${ov.longest_streak_days}天</strong><span>最长连续并肩</span></div>
           <div class="n-stamp"><strong class="tnum">${String(tp.peak_hour).padStart(2, "0")}:00</strong><span>全天最活跃</span></div>
-          <div class="n-stamp"><strong class="tnum">${fmtNum(bd.tool_calls)}次</strong><span>单日最忙记录</span></div>
+          <div class="n-stamp"><strong class="tnum">${fmtNum(bd.tool_calls > 0 ? bd.tool_calls : (bd.events || bd.user_messages || 0))}次</strong><span>${bd.tool_calls > 0 ? "单日最忙记录" : "单日最热互动"}</span></div>
         </div>
       </div>
       <div class="mag-foot">
@@ -1584,7 +1615,7 @@ function buildCards(mode) {
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;">
               <span class="soft-pill">陪伴 ${ov.active_days} 天</span>
-              <span class="soft-pill">一呼 ${roundEcho} 应</span>
+              <span class="soft-pill">${IS_CHAT ? `畅聊 ${fmtNum(ov.total_sessions)} 次` : `一呼 ${roundEcho} 应`}</span>
               <span class="soft-pill">读完 ${fmtNum(ov.books_equiv)} 本书</span>
             </div>
             <div style="display:flex;justify-content:center;">${svgRadar5(NARR.p10_persona.radar || [])}</div>
@@ -1593,13 +1624,13 @@ function buildCards(mode) {
           <div class="ticket-stub">
             <div class="ticket-quote">“${esc(NARR.p10_persona.one_liner)}”</div>
             ${svgMiniBarcode()}
-            <div class="ticket-cta">${esc(NARR.p10_persona.footer_cta || "100% 本地离线生成 · 开源免费同款 github.com/kingshall/agent-wrapped")}</div>
+            <div class="ticket-cta">${esc(NARR.p10_persona.footer_cta || "开源免费同款 · github.com/kingshall/my-ai-year")}</div>
           </div>
         </div>
       </div>
       <div class="mag-foot">
-        <span>开源免费 Agent Skill · 单平台与多平台全适配</span>
-        <span class="mag-foot-seal">AGENT WRAPPED</span>
+        <span>开源免费 · 本地离线生成 · 单平台与多平台全适配</span>
+        <span class="mag-foot-seal">MY AI YEAR</span>
       </div>
     </article>
   `;
