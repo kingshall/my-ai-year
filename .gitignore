@@ -1,0 +1,13 @@
+# Personal reports, logs & bundles (NEVER commit personal data!)
+output/
+personal_data/
+*.bundle.json
+wrapped_stats.json
+semantic_samples.json
+narrative.json
+
+# Python / OS noise
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
