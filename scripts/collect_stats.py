@@ -264,6 +264,11 @@ def clean_for_nlp(text: str) -> str:
     return s.strip()
 
 
+def open_sqlite_ro(path: Path | str) -> sqlite3.Connection:
+    """Open SQLite strictly read-only with safe URI encoding (handles macOS 'Application Support' spaces)."""
+    return sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+
+
 def parse_timestamp(val: Any) -> Optional[dt.datetime]:
     if val is None or val == "":
         return None
@@ -694,7 +699,7 @@ class AgentCollector:
         cs_db = ag_dir / "conversation_summaries.db"
         if cs_db.exists():
             try:
-                conn = sqlite3.connect(f"file:{cs_db}?mode=ro", uri=True)
+                conn = open_sqlite_ro(cs_db)
                 for cid, title, preview in conn.execute(
                     "SELECT conversation_id, title, preview FROM conversation_summaries"
                 ).fetchall():
@@ -780,7 +785,7 @@ class AgentCollector:
         max_ts: Optional[dt.datetime] = None
         apps_covered: Set[str] = set()
         try:
-            conn = sqlite3.connect(f"file:{ccs_db}?mode=ro", uri=True)
+            conn = open_sqlite_ro(ccs_db)
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
             if "proxy_request_logs" not in tables:
                 conn.close()
@@ -947,7 +952,7 @@ class AgentCollector:
             thread_meta: Dict[str, Dict[str, Any]] = {}
             seen_token_watermarks: Set[Tuple[str, int]] = set()
             try:
-                conn = sqlite3.connect(f"file:{state_dbs[-1]}?mode=ro", uri=True)
+                conn = open_sqlite_ro(state_dbs[-1])
                 tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
                 if "thread_spawn_edges" in tables:
                     for (cid,) in conn.execute("SELECT child_thread_id FROM thread_spawn_edges").fetchall():
@@ -999,7 +1004,7 @@ class AgentCollector:
             per_thread_tools: collections.Counter = collections.Counter()
             if hist_dbs:
                 try:
-                    conn = sqlite3.connect(f"file:{hist_dbs[-1]}?mode=ro", uri=True)
+                    conn = open_sqlite_ro(hist_dbs[-1])
                     for tid, itype, cr_ms, ijson in conn.execute(
                         "SELECT thread_id, item_type, created_at_ms, item_json FROM thread_items"
                     ):
@@ -1218,7 +1223,7 @@ class AgentCollector:
         wb_db = wb_dir / "workbuddy.db"
         if wb_db.exists():
             try:
-                conn = sqlite3.connect(f"file:{wb_db}?mode=ro", uri=True)
+                conn = open_sqlite_ro(wb_db)
                 tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
                 if "sessions" in tables:
                     for sid, title, ctitle, model, cr, up, is_bg in conn.execute(
@@ -1484,7 +1489,7 @@ class AgentCollector:
             return
         agent_id, display = "cursor", "Cursor"
         try:
-            conn = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True)
+            conn = open_sqlite_ro(dbp)
             for k, v in conn.execute("SELECT key, value FROM cursorDiskKV WHERE key LIKE 'composerData:%' LIMIT 500"):
                 try:
                     obj = json.loads(v)
@@ -1767,7 +1772,7 @@ class AgentCollector:
         db_path = h_dir / "state.db"
         if db_path.exists():
             try:
-                conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+                conn = open_sqlite_ro(db_path)
                 tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
                 sess_meta: Dict[str, Tuple[Optional[dt.datetime], str, str]] = {}
                 if "sessions" in tables:
@@ -1830,6 +1835,7 @@ class AgentCollector:
             return
         roots = [
             home / ".local" / "share" / "opencode",
+            home / "Library" / "Application Support" / "opencode",
             home / "AppData" / "Local" / "opencode",
             home / "AppData" / "Roaming" / "opencode",
             home / ".opencode",
@@ -1842,7 +1848,7 @@ class AgentCollector:
             db_path = root / "opencode.db"
             if db_path.exists():
                 try:
-                    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+                    conn = open_sqlite_ro(db_path)
                     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
                     if "session" in tables:
                         scols = [r[1] for r in conn.execute("PRAGMA table_info(session)").fetchall()]
@@ -2033,7 +2039,7 @@ class AgentCollector:
                     continue
                 for dbp in glob.glob(str(tb / "*" / "state.vscdb")):
                     try:
-                        conn = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True)
+                        conn = open_sqlite_ro(dbp)
                         for k, v in conn.execute(
                             "SELECT key, value FROM ItemTable WHERE (key LIKE '%chat%session%' OR key LIKE '%icube%chat%' OR key LIKE '%trae%chat%') AND key NOT LIKE '%token%' AND key NOT LIKE '%auth%' LIMIT 50"
                         ):

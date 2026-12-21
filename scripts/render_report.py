@@ -44,11 +44,25 @@ def find_chromium_binary() -> Optional[str]:
             str(Path.home() / r"AppData\Local\Google\Chrome\Application\chrome.exe"),
         ])
     elif sys_name == "darwin":
-        candidates.extend([
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-            "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        ])
+        app_dirs = [Path("/Applications"), Path.home() / "Applications"]
+        mac_apps = [
+            "Google Chrome.app/Contents/MacOS/Google Chrome",
+            "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            "Arc.app/Contents/MacOS/Arc",
+            "Brave Browser.app/Contents/MacOS/Brave Browser",
+            "Chromium.app/Contents/MacOS/Chromium",
+            "Vivaldi.app/Contents/MacOS/Vivaldi",
+            "Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
+        ]
+        for ad in app_dirs:
+            for ma in mac_apps:
+                candidates.append(str(ad / ma))
+        # Playwright / Puppeteer cached Chromium on macOS
+        for pw_glob in (
+            Path.home() / "Library" / "Caches" / "ms-playwright" / "chromium-*" / "chrome-mac*" / "Chromium.app" / "Contents" / "MacOS" / "Chromium",
+            Path.home() / "Library" / "Caches" / "ms-playwright" / "chromium-*" / "chrome-mac*" / "Google Chrome for Testing.app" / "Contents" / "MacOS" / "Google Chrome for Testing",
+        ):
+            candidates.extend(str(p) for p in Path("/").glob(str(pw_glob).lstrip("/")))
     else:
         for name in ("google-chrome", "chromium", "chromium-browser", "microsoft-edge"):
             found = shutil.which(name)
@@ -162,7 +176,8 @@ def main() -> None:
 
     browser = find_chromium_binary()
     if not browser:
-        print("[WARN] No local Edge/Chrome binary detected; skipping PNG capture.", file=sys.stderr)
+        print("[WARN] No local Chrome/Edge/Arc/Brave/Chromium binary detected; skipping PNG capture.", file=sys.stderr)
+        print("[TIP]  You can still open report.html directly in Safari/any browser, or set MY_AI_YEAR_BROWSER=/path/to/chrome.", file=sys.stderr)
         return
 
     cards_dir = out_dir / "cards"

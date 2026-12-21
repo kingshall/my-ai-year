@@ -31,10 +31,10 @@ description: |
   python scripts/collect_stats.py --year 2026 --device-label "办公室电脑" --export-bundle office_bundle.json
   ```
 
-### Step 2：运行本地确定性采集与全量词云引擎（禁止手算数据！）
+### Step 2：运行本地确定性采集与全量词云引擎（macOS/Linux 用 `python3`，Windows 用 `python`，禁止手算！）
 
 ```bash
-python scripts/collect_stats.py \
+python3 scripts/collect_stats.py \
   --year 2026 \
   --device-label "主力机" \
   --out-dir ./output
@@ -60,7 +60,7 @@ python scripts/collect_stats.py \
 ### Step 4：渲染交互式 H5 与 10 张小红书 3:4 视网膜 PNG 套卡
 
 ```bash
-python scripts/render_report.py \
+python3 scripts/render_report.py \
   --stats ./output/wrapped_stats.json \
   --narrative ./output/narrative.json \
   --out-dir ./output \

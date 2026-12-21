@@ -39,7 +39,7 @@
 - **彻底告别极客黑话，人人看得懂**：把冰冷的参数翻译成生活语言——「一呼 N 应：你说 1 句话，它替你跑 N 趟腿」「共同翻过的文字 ≈ 读完 X 本《三体》/《小王子》」「默契记忆度 XX%，一点就通」。纯聊天导出自动适配「促膝长谈」视角，绝不尴尬显示 0 次工具调用。
 - **全量语料词云 + 人机脾气温度计**：纯 Python 标准库扫描全年 100% 真实对话，统计你的**年度高频词云**、**最常说的短句口头禅**，以及你对 AI 说过多少次「请/帮我/谢谢」vs「不对/重来」。
 - **4 套去 AI 味的杂志美学皮肤**：彻底摆脱红绿蓝黄默认配色，内置 **星夜梦境（网易云风，默认）**、**元气波普（日系 Risograph 贴纸风）**、**奶油杂志（莫兰迪手账风）**、**水墨青瓷（新中式矿物颜料）**，H5 顶部一键切换。
-- **开源免费 · 无需另买 API Key**：日志采集、全量词云、H5 排版与高清出图全部在**本机免费离线**运行（自动调用本机 Edge/Chrome 10 秒直出 10 张 `1080 × 1440 px` 视网膜级 PNG）；仅在润色年度文案时复用你当前 AI 助手的一次普通对话额度，**无任何额外收费，也无需单独申请第三方 API Key**。
+- **开源免费 · 全平台兼容 · 无需另买 API Key**：完整支持 **macOS / Windows / Linux**，日志采集、全量词云、H5 排版与高清出图全部在**本机免费离线**运行（自动调用本机 Chrome / Edge / Arc / Brave 10 秒直出 10 张 `1080 × 1440 px` 视网膜级 PNG）；仅在润色年度文案时复用你当前 AI 助手的一次普通对话额度，**无任何额外收费，也无需单独申请第三方 API Key**。
 
 ---
 
@@ -94,7 +94,9 @@ git clone https://github.com/kingshall/my-ai-year.git ~/.agents/skills/my-ai-yea
 # WorkBuddy 用户也可克隆到 ~/.workbuddy/skills/my-ai-year
 ```
 
-### 方式 B：命令行手动运行（零第三方 Python 依赖）
+### 方式 B：命令行手动运行（macOS / Windows / Linux 通用，零第三方 Python 依赖）
+
+> macOS / Linux 用户请将下列命令中的 `python` 替换为 `python3`；如需自动导出 10 张 PNG 套卡，需本机已装任意一款 Chromium 内核浏览器（Chrome / Edge / Arc / Brave 等，仅用 Safari 也可直接打开交互式 `report.html`）。
 
 ```bash
 git clone https://github.com/kingshall/my-ai-year.git

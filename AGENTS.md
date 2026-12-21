@@ -20,12 +20,12 @@ cd ./my-ai-year
 
 若本机未安装 `git`，可用 `curl` / `Invoke-WebRequest` 下载仓库 ZIP (`https://github.com/kingshall/my-ai-year/archive/refs/heads/main.zip`) 并解压。
 
-## 2. 自动采集数据（零第三方 Python 依赖，禁止手算！）
+## 2. 自动采集数据（零第三方 Python 依赖，支持 macOS / Windows / Linux，禁止手算！）
 
-直接运行标准库脚本（默认统计当前年份，如 `2026`）：
+直接运行标准库脚本（macOS / Linux 请使用 `python3`，Windows 用 `python`；默认统计当前年份如 `2026`）：
 
 ```bash
-python scripts/collect_stats.py --year 2026 --out-dir ./output
+python3 scripts/collect_stats.py --year 2026 --out-dir ./output
 ```
 
 - **单平台需求**：如果用户指定只看某一个工具（如 `WorkBuddy`、`Claude Code`、`Codex`、`Cursor` 等），加 `--only-agent <id>`。
@@ -48,13 +48,15 @@ python scripts/collect_stats.py --year 2026 --out-dir ./output
 默认使用 `netease-aurora`（星夜梦境风）和 `public`（脱敏版），除非用户指定其他皮肤（`bilibili-pop` / `cream-editorial` / `ink-oriental`）：
 
 ```bash
-python scripts/render_report.py \
+python3 scripts/render_report.py \
   --stats ./output/wrapped_stats.json \
   --narrative ./output/narrative.json \
   --out-dir ./output \
   --theme netease-aurora \
   --mode public
 ```
+
+> 若 macOS 未安装 Chrome / Edge / Arc / Brave 等 Chromium 浏览器，交互式 `output/report.html` 仍可直接用 Safari 打开欣赏，或通过 `MY_AI_YEAR_BROWSER` 指定浏览器路径导出 PNG。
 
 ## 5. 验收与交付
 
