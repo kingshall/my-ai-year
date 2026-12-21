@@ -135,8 +135,16 @@ python scripts/render_report.py \
 
 ---
 
-## 支持与交流
+## 支持作者 · 请喝杯咖啡 ☕
 
-如果这份年度报告让你收获了一点岁末的温暖，欢迎点一颗 **Star** 支持！也欢迎提 Issue / PR 一起适配更多 AI 搭子。
+本项目完全开源免费。如果这份年度报告在岁末带给了你一点温暖、惊喜或灵感，欢迎给仓库点一颗 **Star ⭐**，或提 Issue / PR 一起适配更多 AI 搭子；如果愿意随手请作者喝杯咖啡，也会成为我持续打磨体验与适配新平台的满满动力（完全自愿，白嫖也同样欢迎，Respect🫡）：
+
+<p align="center">
+  <img src="docs/assets/sponsor_wechat.jpg" width="220" alt="微信赞赏码 · 请作者喝杯咖啡" />
+</p>
+
+---
+
+## License
 
 MIT License
